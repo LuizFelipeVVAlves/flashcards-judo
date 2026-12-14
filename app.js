@@ -1,0 +1,354 @@
+(function () {
+  "use strict";
+
+  const GOLPES = window.GOLPES || [];
+  const FAIXAS = [
+    { nome: "Cinza", cor: "#9e9e9e" },
+    { nome: "Azul", cor: "#2f6fde" },
+    { nome: "Amarela", cor: "#f2d200" },
+    { nome: "Laranja", cor: "#f08a00" },
+    { nome: "Verde", cor: "#2e9e44" },
+    { nome: "Roxa", cor: "#8a3fd1" },
+    { nome: "Marrom", cor: "#7a4a22" },
+  ];
+  const GRUPOS = ["Nage waza", "Katame waza", "Ukemi", "Rei e Shisei", "Nage no Kata"];
+  const GRUPOS_PADRAO = ["Nage waza", "Katame waza"];
+  const CHAVE = "flashcards-judo:v1";
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- persistência (só conveniência; funciona sem) ----------
+  function carregar() {
+    try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch (e) { return {}; }
+  }
+  function salvar() {
+    try { localStorage.setItem(CHAVE, JSON.stringify(estado.salvo)); } catch (e) { /* ignora */ }
+  }
+
+  const estado = {
+    salvo: Object.assign({ faixas: FAIXAS.map((f) => f.nome), grupos: GRUPOS_PADRAO, dica: false, erros: false, stats: {} }, carregar()),
+    fila: [],
+    atual: null,
+    respondido: false,
+    resultadoAtual: null, // "certo" | "quase" | "errado"
+    acertos: 0,
+    errosSessao: 0,
+    errados: new Map(),
+    passos: new Map(), // id -> etapa de revisão (só para golpes errados nesta sessão)
+    desfazer: null,     // estado anterior à última resposta, para "Na verdade eu…"
+  };
+
+  // ---------- repetição espaçada dentro da sessão ----------
+  // Quantos cartões depois o golpe volta. Errou → etapa 0 (~3 cartões).
+  // Cada acerto seguido avança uma etapa (~8, depois ~20); acertando na última
+  // etapa o golpe é considerado fixado e sai da sessão. Errar volta à etapa 0.
+  // Golpe acertado de primeira não volta.
+  const REVISAO = [3, 8, 20];
+  const VARIACAO = 2; // soma 0..2 posições aleatórias para não decorar a ordem
+
+  // ---------- comparação de respostas ----------
+  function normalizar(s) {
+    return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  function distancia(a, b) {
+    const m = a.length, n = b.length;
+    let ant = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(ant[j] + 1, cur[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      ant = cur;
+    }
+    return ant[n];
+  }
+  function avaliar(resposta, golpe) {
+    const r = normalizar(resposta);
+    if (!r) return "errado";
+    const alvos = [golpe.nome].concat(golpe.aliases || []).map(normalizar);
+    if (alvos.includes(r)) return "certo";
+    const tolerancia = (alvo) => (alvo.length <= 8 ? 1 : 2);
+    if (alvos.some((a) => distancia(r, a) <= tolerancia(a))) return "quase";
+    return "errado";
+  }
+
+  // ---------- tela de configuração ----------
+  function montarChips() {
+    const contar = (campo, valor) => GOLPES.filter((g) => g[campo] === valor).length;
+
+    $("filtroFaixa").innerHTML = FAIXAS.map((f) => `
+      <label class="chip">
+        <input type="checkbox" value="${f.nome}" ${estado.salvo.faixas.includes(f.nome) ? "checked" : ""}>
+        <span class="bolinha" style="background:${f.cor}"></span>${f.nome}
+        <small>${contar("faixa", f.nome)}</small>
+      </label>`).join("");
+
+    $("filtroGrupo").innerHTML = GRUPOS.map((g) => `
+      <label class="chip">
+        <input type="checkbox" value="${g}" ${estado.salvo.grupos.includes(g) ? "checked" : ""}>
+        ${g} <small>${contar("grupo", g)}</small>
+      </label>`).join("");
+
+    $("optDica").checked = !!estado.salvo.dica;
+    $("optErros").checked = !!estado.salvo.erros;
+    atualizarContagem();
+  }
+
+  function lerFiltros() {
+    const marcados = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+    estado.salvo.faixas = marcados("filtroFaixa");
+    estado.salvo.grupos = marcados("filtroGrupo");
+    estado.salvo.dica = $("optDica").checked;
+    estado.salvo.erros = $("optErros").checked;
+    salvar();
+  }
+
+  function selecionados() {
+    return GOLPES.filter((g) => estado.salvo.faixas.includes(g.faixa) && estado.salvo.grupos.includes(g.grupo));
+  }
+
+  function atualizarContagem() {
+    const n = selecionados().length;
+    $("contagem").textContent = n === 1 ? "1 cartão" : `${n} cartões`;
+    $("btnIniciar").disabled = n === 0;
+  }
+
+  // ---------- sessão ----------
+  function embaralhar(lista) {
+    const a = lista.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function iniciar(lista) {
+    let fila = embaralhar(lista);
+    if (estado.salvo.erros) {
+      const peso = (g) => {
+        const s = estado.salvo.stats[g.id] || { c: 0, e: 0 };
+        return s.e - s.c;
+      };
+      fila = fila.sort((a, b) => peso(b) - peso(a)); // sort é estável: empates continuam embaralhados
+    }
+    estado.fila = fila;
+    estado.acertos = 0;
+    estado.errosSessao = 0;
+    estado.errados = new Map();
+    estado.passos = new Map();
+    mostrar("telaCartao");
+    $("placar").hidden = false;
+    proximo();
+  }
+
+  function mostrar(tela) {
+    for (const id of ["telaConfig", "telaCartao", "telaFim"]) $(id).hidden = id !== tela;
+  }
+
+  function atualizarPlacar() {
+    $("nAcertos").textContent = estado.acertos;
+    $("nErros").textContent = estado.errosSessao;
+    $("nRestantes").textContent = estado.fila.length + (estado.respondido || !estado.atual ? 0 : 1);
+  }
+
+  function proximo() {
+    if (estado.fila.length === 0) return fim();
+    estado.atual = estado.fila.shift();
+    estado.respondido = false;
+    estado.resultadoAtual = null;
+
+    const g = estado.atual;
+    const img = $("imgGolpe");
+    $("erroImg").hidden = true;
+    img.hidden = false;
+    img.src = g.imagem;
+    img.className = g.fotos === 1 ? "unica" : "";
+
+    const dica = $("dica");
+    dica.hidden = !estado.salvo.dica;
+    dica.textContent = `${g.grupo} · ${g.subgrupo}${g.obs ? " · " + g.obs : ""}`;
+
+    $("resultado").hidden = true;
+    $("inpResposta").value = "";
+    $("inpResposta").disabled = false;
+    $("btnVerificar").disabled = false;
+    $("btnNaoSei").disabled = false;
+    $("inpResposta").focus();
+    atualizarPlacar();
+  }
+
+  function registrar(golpe, certo) {
+    const s = estado.salvo.stats[golpe.id] || { c: 0, e: 0 };
+    if (certo) s.c++; else s.e++;
+    estado.salvo.stats[golpe.id] = s;
+    salvar();
+  }
+
+  function responder(resposta) {
+    if (estado.respondido) return;
+    estado.respondido = true;
+    const g = estado.atual;
+    estado.desfazer = {
+      fila: estado.fila.slice(),
+      temPasso: estado.passos.has(g.id),
+      passo: estado.passos.get(g.id),
+      acertos: estado.acertos,
+      errosSessao: estado.errosSessao,
+      estavaErrado: estado.errados.has(g.id),
+      stat: estado.salvo.stats[g.id] ? Object.assign({}, estado.salvo.stats[g.id]) : null,
+      resposta,
+    };
+    aplicarResultado(avaliar(resposta, g), resposta);
+  }
+
+  function reinserir(g, etapa) {
+    const alvo = REVISAO[etapa] + Math.floor(Math.random() * (VARIACAO + 1));
+    const pos = Math.min(estado.fila.length, alvo);
+    estado.fila.splice(pos, 0, g);
+    return pos;
+  }
+
+  // Decide se/quando o golpe volta. Retorna { volta: n } ou { fixado: true } ou {}.
+  function agendar(g, certo) {
+    if (!certo) {
+      estado.errosSessao++;
+      estado.errados.set(g.id, g);
+      estado.passos.set(g.id, 0);
+      return { volta: reinserir(g, 0) };
+    }
+    estado.acertos++;
+    if (!estado.passos.has(g.id)) return {}; // acertou de primeira
+    const etapa = estado.passos.get(g.id) + 1;
+    if (etapa >= REVISAO.length) {
+      estado.passos.delete(g.id);
+      return { fixado: true };
+    }
+    estado.passos.set(g.id, etapa);
+    return { volta: reinserir(g, etapa) };
+  }
+
+  function textoAgenda(ag, certo) {
+    if (ag.fixado) return "Fixado! Não volta mais nesta sessão.";
+    if (ag.volta === undefined) return "";
+    const quando = ag.volta === 0 ? "no próximo cartão" : `daqui a ${ag.volta} ${ag.volta === 1 ? "cartão" : "cartões"}`;
+    return certo ? `Vai voltar ${quando} para fixar.` : `Vai voltar ${quando}.`;
+  }
+
+  function aplicarResultado(res, resposta, invertido) {
+    const g = estado.atual;
+    const certo = res !== "errado";
+    estado.resultadoAtual = res;
+    const ag = agendar(g, certo);
+    registrar(g, certo);
+
+    const box = $("resultado");
+    box.className = "resultado " + res;
+    box.hidden = false;
+    $("veredito").textContent =
+      invertido ? (certo ? "Marcado como acerto." : "Marcado como erro.") :
+      res === "certo" ? "Correto!" :
+      res === "quase" ? `Quase — você escreveu “${resposta}”. A grafia é:` :
+      resposta ? `Não — você escreveu “${resposta}”. O certo é:` : "Resposta:";
+    $("agenda").textContent = textoAgenda(ag, certo);
+    $("agenda").hidden = !$("agenda").textContent;
+    $("nomeCerto").textContent = g.nome;
+    const outros = (g.aliases || []).length ? ` · também: ${g.aliases.join(", ")}` : "";
+    $("metaCerto").textContent = `${g.grupo} · ${g.subgrupo}${g.obs ? " · " + g.obs : ""} · Faixa ${g.faixa} (${g.kyu}) · pág. ${g.pagina}${outros}`;
+
+    const btnErrei = $("btnErrei");
+    btnErrei.hidden = !!invertido;
+    btnErrei.textContent = certo ? "Na verdade eu errei" : "Na verdade eu acertei";
+
+    $("inpResposta").disabled = true;
+    $("btnVerificar").disabled = true;
+    $("btnNaoSei").disabled = true;
+    $("btnProximo").focus();
+    atualizarPlacar();
+  }
+
+  // "Na verdade eu errei/acertei": restaura o estado de antes da resposta e reaplica invertido.
+  function inverterResultado() {
+    const d = estado.desfazer;
+    if (!d) return;
+    const g = estado.atual;
+    const eraCerto = estado.resultadoAtual !== "errado";
+    estado.fila = d.fila;
+    if (d.temPasso) estado.passos.set(g.id, d.passo); else estado.passos.delete(g.id);
+    estado.acertos = d.acertos;
+    estado.errosSessao = d.errosSessao;
+    if (!d.estavaErrado) estado.errados.delete(g.id);
+    if (d.stat) estado.salvo.stats[g.id] = d.stat; else delete estado.salvo.stats[g.id];
+    estado.desfazer = null;
+    aplicarResultado(eraCerto ? "errado" : "certo", d.resposta, true);
+  }
+
+  function fim() {
+    estado.atual = null;
+    mostrar("telaFim");
+    const total = estado.acertos + estado.errosSessao;
+    const pct = total ? Math.round((estado.acertos / total) * 100) : 0;
+    $("resumoFim").textContent = `${estado.acertos} acertos e ${estado.errosSessao} erros em ${total} respostas (${pct}% de acerto).`;
+    const errados = [...estado.errados.values()];
+    $("listaErros").innerHTML = errados.length
+      ? `<h3>Golpes que você errou pelo menos uma vez</h3><ul>${errados.map((g) =>
+          `<li><img src="${g.imagem}" alt=""><span>${g.nome}</span></li>`).join("")}</ul>`
+      : "<p>Nenhum erro. 🥋</p>";
+    $("btnRevisarErros").hidden = errados.length === 0;
+    atualizarPlacar();
+  }
+
+  // ---------- eventos ----------
+  $("foto").addEventListener("click", () => {
+    const img = $("imgGolpe");
+    if (img.hidden || !img.getAttribute("src")) return;
+    $("imgZoom").src = img.getAttribute("src");
+    $("zoom").hidden = false;
+  });
+  $("zoom").addEventListener("click", () => { $("zoom").hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("zoom").hidden = true; });
+
+  $("imgGolpe").addEventListener("error", () => {
+    const img = $("imgGolpe");
+    img.hidden = true;
+    const aviso = $("erroImg");
+    aviso.hidden = false;
+    aviso.textContent = `Não foi possível carregar a imagem “${img.getAttribute("src")}”. ` +
+      "Recarregue a página (Ctrl+F5) e confira se a pasta imagens/ está ao lado do index.html.";
+  });
+  $("filtroFaixa").addEventListener("change", () => { lerFiltros(); atualizarContagem(); });
+  $("filtroGrupo").addEventListener("change", () => { lerFiltros(); atualizarContagem(); });
+  $("optDica").addEventListener("change", lerFiltros);
+  $("optErros").addEventListener("change", lerFiltros);
+  $("btnIniciar").addEventListener("click", () => { lerFiltros(); iniciar(selecionados()); });
+
+  $("formResposta").addEventListener("submit", (e) => { e.preventDefault(); responder($("inpResposta").value); });
+  $("btnNaoSei").addEventListener("click", () => responder(""));
+  $("btnProximo").addEventListener("click", proximo);
+  $("btnErrei").addEventListener("click", inverterResultado);
+  $("btnEncerrar").addEventListener("click", () => { estado.fila = []; fim(); });
+
+  $("btnRevisarErros").addEventListener("click", () => iniciar([...estado.errados.values()]));
+  $("btnVoltar").addEventListener("click", () => { $("placar").hidden = true; mostrar("telaConfig"); montarChips(); });
+
+  // ---------- app instalável (PWA) ----------
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Service worker não registrado:", e));
+  }
+  let pedidoInstalacao = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    pedidoInstalacao = e;
+    $("btnInstalar").hidden = false;
+  });
+  $("btnInstalar").addEventListener("click", async () => {
+    if (!pedidoInstalacao) return;
+    pedidoInstalacao.prompt();
+    await pedidoInstalacao.userChoice;
+    pedidoInstalacao = null;
+    $("btnInstalar").hidden = true;
+  });
+  window.addEventListener("appinstalled", () => { $("btnInstalar").hidden = true; });
+
+  montarChips();
+})();

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Judô">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icones/favicon.png">
+  <link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+  <title>Flashcards de Judô</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <h1>Flashcards de Judô</h1>
+    <button id="btnInstalar" class="instalar" hidden>Instalar app</button>
+    <div class="placar" id="placar" hidden>
+      <span class="ok" title="Acertos">✔ <b id="nAcertos">0</b></span>
+      <span class="erro" title="Erros">✘ <b id="nErros">0</b></span>
+      <span title="Cartões restantes">⧗ <b id="nRestantes">0</b></span>
+    </div>
+  </header>
+
+  <!-- Configuração -->
+  <section id="telaConfig" class="painel">
+    <p class="intro">Aparece a foto do golpe; você escreve o nome. Escolha o que quer estudar:</p>
+
+    <fieldset>
+      <legend>Faixa</legend>
+      <div class="chips" id="filtroFaixa"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Grupo</legend>
+      <div class="chips" id="filtroGrupo"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Opções</legend>
+      <label class="opcao"><input type="checkbox" id="optDica"> Mostrar a classificação (ex.: “Ashi waza”) como dica</label>
+      <label class="opcao"><input type="checkbox" id="optErros"> Começar pelos golpes que eu mais erro</label>
+    </fieldset>
+
+    <div class="acoes">
+      <span id="contagem" class="contagem"></span>
+      <button id="btnIniciar" class="primario">Começar</button>
+    </div>
+  </section>
+
+  <!-- Cartão -->
+  <section id="telaCartao" class="painel" hidden>
+    <figure class="foto" id="foto" title="Toque para ampliar">
+      <img id="imgGolpe" alt="Foto do golpe">
+      <span class="lupa" aria-hidden="true">⤢</span>
+      <p id="erroImg" class="erro-img" hidden></p>
+    </figure>
+    <p id="dica" class="dica" hidden></p>
+
+    <form id="formResposta" autocomplete="off">
+      <input id="inpResposta" type="text" placeholder="Nome do golpe…" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" enterkeyhint="go">
+      <button type="submit" id="btnVerificar" class="primario">Verificar</button>
+      <button type="button" id="btnNaoSei">Não sei</button>
+    </form>
+
+    <div id="resultado" class="resultado" hidden>
+      <p id="veredito" class="veredito"></p>
+      <p class="nome" id="nomeCerto"></p>
+      <p class="meta" id="metaCerto"></p>
+      <p class="agenda" id="agenda" hidden></p>
+      <div class="acoes">
+        <button type="button" id="btnErrei" class="discreto" hidden>Na verdade eu errei</button>
+        <button type="button" id="btnProximo" class="primario">Próximo ↵</button>
+      </div>
+    </div>
+
+    <div class="rodape-cartao">
+      <button type="button" id="btnEncerrar" class="discreto">Encerrar sessão</button>
+    </div>
+  </section>
+
+  <!-- Fim -->
+  <section id="telaFim" class="painel" hidden>
+    <h2>Sessão concluída</h2>
+    <p id="resumoFim"></p>
+    <div id="listaErros"></div>
+    <div class="acoes">
+      <button id="btnRevisarErros" class="primario">Revisar só os que errei</button>
+      <button id="btnVoltar">Voltar ao início</button>
+    </div>
+  </section>
+
+  <!-- Foto ampliada -->
+  <div id="zoom" class="zoom" hidden>
+    <img id="imgZoom" alt="Foto do golpe ampliada">
+    <p class="zoom-dica">Toque para fechar · gire o celular para ver maior</p>
+  </div>
+
+  <script src="data/golpes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Apostila original: fica só local (o script de extração lê daqui)
+apostilajudo.pdf
+
+# Python
+__pycache__/
+*.pyc
+
+# Sistema
+.DS_Store
+Thumbs.db
