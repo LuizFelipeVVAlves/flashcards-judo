@@ -55,8 +55,20 @@
 
     <div class="acoes">
       <span id="contagem" class="contagem"></span>
+      <button id="btnApostila" type="button">📖 Ver apostila</button>
       <button id="btnIniciar" class="primario">Começar</button>
     </div>
+  </section>
+
+  <!-- Apostila: todos os golpes com nome e fotos, para leitura -->
+  <section id="telaApostila" class="painel" hidden>
+    <div class="ap-topo">
+      <button id="btnFecharApostila" type="button" class="discreto">← Voltar</button>
+      <input id="buscaApostila" type="search" placeholder="Buscar golpe…" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off">
+    </div>
+    <nav class="ap-nav" id="navApostila" aria-label="Faixas"></nav>
+    <div id="listaApostila"></div>
+    <p id="apVazio" class="ap-vazio" hidden>Nenhum golpe encontrado.</p>
   </section>
 
   <!-- Cartão -->

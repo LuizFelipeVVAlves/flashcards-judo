@@ -10,6 +10,7 @@ Abra `index.html` no navegador (duplo clique; não precisa de servidor).
 - Dois tipos de cartão, sorteados a cada aparição na mesma sessão (dá para desligar um deles):
   - **ver a foto e escrever o nome**;
   - **ver o nome e escolher a foto** entre 3 opções (teclas 1–3 também funcionam). As fotos erradas vêm de golpes parecidos (mesmo subgrupo; senão, mesmo grupo) e nunca de outro golpe com o mesmo nome.
+- **📖 Ver apostila** (tela inicial): lista todos os golpes na ordem da apostila, por faixa e grupo, com nome, classificação, página e fotos. Tem atalhos para cada faixa, busca por nome (aceita as grafias alternativas) e toque na foto para ampliar.
 - A resposta ignora maiúsculas, acentos, espaços e hífens (`o-soto-gari` = `O soto gari`), aceita grafias alternativas (`shiro`/`shiho`, `barai`/`harai`…) e tolera pequenos erros de digitação (marcado como “Quase”).
 - Errou? O cartão volta ~3 cartões depois. A cada acerto seguido o intervalo cresce (~8, depois ~20 cartões); acertando a terceira vez seguida ele é considerado fixado e sai da sessão. Errar de novo recomeça do intervalo curto. Os intervalos ficam em `REVISAO` no `app.js`. No fim, dá para revisar só os que errou.
 - O histórico de acertos/erros fica salvo no navegador (opção “Começar pelos golpes que eu mais erro”).

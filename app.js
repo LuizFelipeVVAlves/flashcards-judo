@@ -152,7 +152,7 @@
   }
 
   function mostrar(tela) {
-    for (const id of ["telaConfig", "telaCartao", "telaFim"]) $(id).hidden = id !== tela;
+    for (const id of ["telaConfig", "telaCartao", "telaFim", "telaApostila"]) $(id).hidden = id !== tela;
   }
 
   function atualizarPlacar() {
@@ -360,6 +360,102 @@
     $("btnRevisarErros").hidden = errados.length === 0;
     atualizarPlacar();
   }
+
+  // ---------- apostila (leitura de todos os golpes) ----------
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  let apostilaMontada = false;
+
+  function montarApostila() {
+    if (apostilaMontada) return;
+    apostilaMontada = true;
+    const slugFaixa = (f) => "ap-" + normalizar(f);
+
+    $("navApostila").innerHTML = FAIXAS.map((f) => `
+      <button type="button" class="chip" data-alvo="${slugFaixa(f.nome)}">
+        <span class="bolinha" style="background:${f.cor}"></span>${f.nome}
+      </button>`).join("");
+
+    $("listaApostila").innerHTML = FAIXAS.map((f) => {
+      const golpes = GOLPES.filter((g) => g.faixa === f.nome); // já em ordem de página
+      if (!golpes.length) return "";
+      let grupoAtual = null;
+      const itens = golpes.map((g) => {
+        const titulo = g.grupo !== grupoAtual ? `<h3 class="ap-grupo">${esc(g.grupo)}</h3>` : "";
+        grupoAtual = g.grupo;
+        const busca = nomesDe(g).join(" ");
+        const extra = [g.subgrupo, g.obs].filter(Boolean).map(esc).join(" · ");
+        const tambem = (g.aliases || []).length ? `<p class="ap-alias">Também: ${g.aliases.map(esc).join(", ")}</p>` : "";
+        return `${titulo}
+          <article class="ap-item" data-busca="${esc(busca)}" data-grupo="${esc(g.grupo)}">
+            <div class="ap-cab">
+              <h4>${esc(g.nome)}</h4>
+              <span class="ap-pag">pág. ${g.pagina}</span>
+            </div>
+            <p class="ap-meta">${extra}</p>
+            <figure class="ap-foto"><img loading="lazy" src="${g.imagem}" alt="${esc(g.nome)}"></figure>
+            ${tambem}
+          </article>`;
+      }).join("");
+      const kyu = golpes[0].kyu;
+      return `<section class="ap-faixa" id="${slugFaixa(f.nome)}" style="--cor-faixa:${f.cor}">
+          <h2><span class="bolinha" style="background:${f.cor}"></span>Faixa ${f.nome} <small>${kyu} · ${golpes.length} golpes</small></h2>
+          ${itens}
+        </section>`;
+    }).join("");
+  }
+
+  function filtrarApostila() {
+    const q = normalizar($("buscaApostila").value);
+    let total = 0;
+    for (const sec of $("listaApostila").querySelectorAll(".ap-faixa")) {
+      let naFaixa = 0;
+      for (const item of sec.querySelectorAll(".ap-item")) {
+        const ok = !q || item.dataset.busca.split(" ").some((n) => n.includes(q));
+        item.hidden = !ok;
+        if (ok) naFaixa++;
+      }
+      // títulos de grupo sem nenhum golpe visível somem
+      for (const h of sec.querySelectorAll(".ap-grupo")) {
+        let el = h.nextElementSibling, algum = false;
+        while (el && el.classList.contains("ap-item")) { if (!el.hidden) algum = true; el = el.nextElementSibling; }
+        h.hidden = !algum;
+      }
+      sec.hidden = naFaixa === 0;
+      total += naFaixa;
+    }
+    $("apVazio").hidden = total > 0;
+  }
+
+  function abrirApostila() {
+    montarApostila();
+    mostrar("telaApostila");
+    $("placar").hidden = true;
+    history.pushState({ apostila: true }, "");
+    window.scrollTo(0, 0);
+  }
+  function fecharApostila() {
+    mostrar("telaConfig");
+  }
+
+  $("btnApostila").addEventListener("click", abrirApostila);
+  $("btnFecharApostila").addEventListener("click", () => {
+    if (history.state && history.state.apostila) history.back(); else fecharApostila();
+  });
+  // botão "voltar" do celular fecha a apostila em vez de sair do app
+  window.addEventListener("popstate", () => { if (!$("telaApostila").hidden) fecharApostila(); });
+  $("buscaApostila").addEventListener("input", filtrarApostila);
+  $("navApostila").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-alvo]");
+    if (!b) return;
+    const sec = $(b.dataset.alvo);
+    if (sec && !sec.hidden) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("listaApostila").addEventListener("click", (e) => {
+    const img = e.target.closest(".ap-foto img");
+    if (!img) return;
+    $("imgZoom").src = img.getAttribute("src");
+    $("zoom").hidden = false;
+  });
 
   // ---------- eventos ----------
   $("foto").addEventListener("click", () => {
