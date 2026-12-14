@@ -27,7 +27,7 @@
 
   <!-- Configuração -->
   <section id="telaConfig" class="painel">
-    <p class="intro">Aparece a foto do golpe; você escreve o nome. Escolha o que quer estudar:</p>
+    <p class="intro">Veja a foto e escreva o nome do golpe, ou veja o nome e escolha a foto certa. Escolha o que quer estudar:</p>
 
     <fieldset>
       <legend>Faixa</legend>
@@ -37,6 +37,14 @@
     <fieldset>
       <legend>Grupo</legend>
       <div class="chips" id="filtroGrupo"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Tipo de cartão</legend>
+      <div id="filtroModo">
+        <label class="opcao"><input type="checkbox" value="escrever"> Ver a foto e escrever o nome</label>
+        <label class="opcao"><input type="checkbox" value="escolher"> Ver o nome e escolher a foto (3 opções)</label>
+      </div>
     </fieldset>
 
     <fieldset>
@@ -53,24 +61,32 @@
 
   <!-- Cartão -->
   <section id="telaCartao" class="painel" hidden>
-    <figure class="foto" id="foto" title="Toque para ampliar">
-      <img id="imgGolpe" alt="Foto do golpe">
-      <span class="lupa" aria-hidden="true">⤢</span>
-      <p id="erroImg" class="erro-img" hidden></p>
-    </figure>
-    <p id="dica" class="dica" hidden></p>
+    <!-- Tipo 1: foto → escrever o nome -->
+    <div id="modoEscrever">
+      <figure class="foto" id="foto" title="Toque para ampliar">
+        <img id="imgGolpe" alt="Foto do golpe">
+        <span class="lupa" aria-hidden="true">⤢</span>
+        <p id="erroImg" class="erro-img" hidden></p>
+      </figure>
+      <p id="dica" class="dica" hidden></p>
 
-    <form id="formResposta" autocomplete="off">
-      <input id="inpResposta" type="text" placeholder="Nome do golpe…" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" enterkeyhint="go">
-      <button type="submit" id="btnVerificar" class="primario">Verificar</button>
-      <button type="button" id="btnNaoSei">Não sei</button>
-    </form>
+      <form id="formResposta" autocomplete="off">
+        <input id="inpResposta" type="text" placeholder="Nome do golpe…" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" enterkeyhint="go">
+        <button type="submit" id="btnVerificar" class="primario">Verificar</button>
+        <button type="button" id="btnNaoSei">Não sei</button>
+      </form>
+    </div>
+
+    <!-- Tipo 2: nome → escolher a foto -->
+    <div id="modoEscolher" hidden>
+      <p class="pergunta">Qual foto mostra este golpe?<strong id="nomePergunta"></strong></p>
+      <div class="opcoes" id="opcoes"></div>
+    </div>
 
     <div id="resultado" class="resultado" hidden>
       <p id="veredito" class="veredito"></p>
       <p class="nome" id="nomeCerto"></p>
       <p class="meta" id="metaCerto"></p>
-      <p class="agenda" id="agenda" hidden></p>
       <div class="acoes">
         <button type="button" id="btnErrei" class="discreto" hidden>Na verdade eu errei</button>
         <button type="button" id="btnProximo" class="primario">Próximo ↵</button>

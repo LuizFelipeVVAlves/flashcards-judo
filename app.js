@@ -14,6 +14,10 @@
   const GRUPOS = ["Nage waza", "Katame waza", "Ukemi", "Rei e Shisei", "Nage no Kata"];
   const GRUPOS_PADRAO = ["Nage waza", "Katame waza"];
   const CHAVE = "flashcards-judo:v1";
+  // Tipos de cartão: "escrever" = vê a foto e escreve o nome;
+  // "escolher" = vê o nome e escolhe a foto certa entre N_OPCOES.
+  const MODOS = ["escrever", "escolher"];
+  const N_OPCOES = 3;
 
   const $ = (id) => document.getElementById(id);
 
@@ -26,7 +30,9 @@
   }
 
   const estado = {
-    salvo: Object.assign({ faixas: FAIXAS.map((f) => f.nome), grupos: GRUPOS_PADRAO, dica: false, erros: false, stats: {} }, carregar()),
+    salvo: Object.assign({ faixas: FAIXAS.map((f) => f.nome), grupos: GRUPOS_PADRAO, modos: MODOS, dica: false, erros: false, stats: {} }, carregar()),
+    modo: null,   // tipo do cartão atual: "escrever" | "escolher"
+    opcoes: [],   // golpes mostrados como opção no tipo "escolher"
     fila: [],
     atual: null,
     respondido: false,
@@ -89,6 +95,7 @@
         ${g} <small>${contar("grupo", g)}</small>
       </label>`).join("");
 
+    for (const inp of $("filtroModo").querySelectorAll("input")) inp.checked = estado.salvo.modos.includes(inp.value);
     $("optDica").checked = !!estado.salvo.dica;
     $("optErros").checked = !!estado.salvo.erros;
     atualizarContagem();
@@ -98,6 +105,7 @@
     const marcados = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
     estado.salvo.faixas = marcados("filtroFaixa");
     estado.salvo.grupos = marcados("filtroGrupo");
+    estado.salvo.modos = marcados("filtroModo");
     estado.salvo.dica = $("optDica").checked;
     estado.salvo.erros = $("optErros").checked;
     salvar();
@@ -109,8 +117,9 @@
 
   function atualizarContagem() {
     const n = selecionados().length;
-    $("contagem").textContent = n === 1 ? "1 cartão" : `${n} cartões`;
-    $("btnIniciar").disabled = n === 0;
+    const semModo = estado.salvo.modos.length === 0;
+    $("contagem").textContent = semModo ? "Escolha pelo menos um tipo de cartão" : n === 1 ? "1 cartão" : `${n} cartões`;
+    $("btnIniciar").disabled = n === 0 || semModo;
   }
 
   // ---------- sessão ----------
@@ -152,13 +161,57 @@
     $("nRestantes").textContent = estado.fila.length + (estado.respondido || !estado.atual ? 0 : 1);
   }
 
-  function proximo() {
-    if (estado.fila.length === 0) return fim();
-    estado.atual = estado.fila.shift();
-    estado.respondido = false;
-    estado.resultadoAtual = null;
+  // ---------- tipo "escolher": opções de foto ----------
+  function nomesDe(g) {
+    return [g.nome].concat(g.aliases || []).map(normalizar);
+  }
+  // Dois golpes "conflitam" se compartilham algum nome aceito (ex.: Seoi nage × Ippon seoi nage,
+  // ou o mesmo golpe na Nage no Kata) — não podem aparecer juntos como opções.
+  function conflita(a, b) {
+    const na = nomesDe(a);
+    return nomesDe(b).some((n) => na.includes(n));
+  }
+  // Fotos erradas: primeiro golpes do mesmo subgrupo, depois do mesmo grupo, depois qualquer um.
+  function distratores(g, n) {
+    const escolhidos = [];
+    const camadas = [
+      (x) => x.grupo === g.grupo && x.subgrupo === g.subgrupo,
+      (x) => x.grupo === g.grupo,
+      () => true,
+    ];
+    for (const filtro of camadas) {
+      for (const c of embaralhar(GOLPES.filter(filtro))) {
+        if (escolhidos.length >= n) return escolhidos;
+        if (!conflita(c, g) && !escolhidos.some((e) => conflita(e, c))) escolhidos.push(c);
+      }
+    }
+    return escolhidos;
+  }
 
+  function mostrarEscolher(g) {
+    estado.opcoes = embaralhar([g].concat(distratores(g, N_OPCOES - 1)));
+    $("nomePergunta").textContent = g.nome;
+    $("opcoes").innerHTML = estado.opcoes.map((o, i) => `
+      <button type="button" class="opcao-img" data-i="${i}" aria-label="Opção ${i + 1}">
+        <span class="num">${i + 1}</span>
+        <img src="${o.imagem}" alt="Opção ${i + 1}">
+      </button>`).join("");
+  }
+
+  function escolher(i) {
+    if (estado.respondido || estado.modo !== "escolher") return;
     const g = estado.atual;
+    const certo = estado.opcoes[i] === g;
+    $("opcoes").querySelectorAll(".opcao-img").forEach((b, j) => {
+      b.disabled = true;
+      if (estado.opcoes[j] === g) b.classList.add("certa");
+      else if (j === i) b.classList.add("errada");
+      else b.classList.add("apagada");
+    });
+    responder(certo ? "certo" : "errado");
+  }
+
+  function mostrarEscrever(g) {
     const img = $("imgGolpe");
     $("erroImg").hidden = true;
     img.hidden = false;
@@ -169,12 +222,28 @@
     dica.hidden = !estado.salvo.dica;
     dica.textContent = `${g.grupo} · ${g.subgrupo}${g.obs ? " · " + g.obs : ""}`;
 
-    $("resultado").hidden = true;
     $("inpResposta").value = "";
     $("inpResposta").disabled = false;
     $("btnVerificar").disabled = false;
     $("btnNaoSei").disabled = false;
     $("inpResposta").focus();
+  }
+
+  function proximo() {
+    if (estado.fila.length === 0) return fim();
+    estado.atual = estado.fila.shift();
+    estado.respondido = false;
+    estado.resultadoAtual = null;
+
+    // Sorteia o tipo do cartão a cada aparição, entre os tipos ligados.
+    const modos = estado.salvo.modos.length ? estado.salvo.modos : MODOS;
+    estado.modo = modos[Math.floor(Math.random() * modos.length)];
+    $("modoEscrever").hidden = estado.modo !== "escrever";
+    $("modoEscolher").hidden = estado.modo !== "escolher";
+    if (estado.modo === "escolher") mostrarEscolher(estado.atual);
+    else mostrarEscrever(estado.atual);
+
+    $("resultado").hidden = true;
     atualizarPlacar();
   }
 
@@ -199,7 +268,8 @@
       stat: estado.salvo.stats[g.id] ? Object.assign({}, estado.salvo.stats[g.id]) : null,
       resposta,
     };
-    aplicarResultado(avaliar(resposta, g), resposta);
+    // No tipo "escolher" a resposta já chega avaliada ("certo"/"errado").
+    aplicarResultado(estado.modo === "escolher" ? resposta : avaliar(resposta, g), resposta);
   }
 
   function reinserir(g, etapa) {
@@ -228,18 +298,11 @@
     return { volta: reinserir(g, etapa) };
   }
 
-  function textoAgenda(ag, certo) {
-    if (ag.fixado) return "Fixado! Não volta mais nesta sessão.";
-    if (ag.volta === undefined) return "";
-    const quando = ag.volta === 0 ? "no próximo cartão" : `daqui a ${ag.volta} ${ag.volta === 1 ? "cartão" : "cartões"}`;
-    return certo ? `Vai voltar ${quando} para fixar.` : `Vai voltar ${quando}.`;
-  }
-
   function aplicarResultado(res, resposta, invertido) {
     const g = estado.atual;
     const certo = res !== "errado";
     estado.resultadoAtual = res;
-    const ag = agendar(g, certo);
+    agendar(g, certo);
     registrar(g, certo);
 
     const box = $("resultado");
@@ -247,23 +310,23 @@
     box.hidden = false;
     $("veredito").textContent =
       invertido ? (certo ? "Marcado como acerto." : "Marcado como erro.") :
+      estado.modo === "escolher" ? (certo ? "Correto!" : "Não — a foto certa está marcada em verde.") :
       res === "certo" ? "Correto!" :
       res === "quase" ? `Quase — você escreveu “${resposta}”. A grafia é:` :
       resposta ? `Não — você escreveu “${resposta}”. O certo é:` : "Resposta:";
-    $("agenda").textContent = textoAgenda(ag, certo);
-    $("agenda").hidden = !$("agenda").textContent;
     $("nomeCerto").textContent = g.nome;
     const outros = (g.aliases || []).length ? ` · também: ${g.aliases.join(", ")}` : "";
     $("metaCerto").textContent = `${g.grupo} · ${g.subgrupo}${g.obs ? " · " + g.obs : ""} · Faixa ${g.faixa} (${g.kyu}) · pág. ${g.pagina}${outros}`;
 
     const btnErrei = $("btnErrei");
-    btnErrei.hidden = !!invertido;
+    btnErrei.hidden = !!invertido || estado.modo === "escolher"; // escolha de foto não é ambígua
     btnErrei.textContent = certo ? "Na verdade eu errei" : "Na verdade eu acertei";
 
     $("inpResposta").disabled = true;
     $("btnVerificar").disabled = true;
     $("btnNaoSei").disabled = true;
-    $("btnProximo").focus();
+    $("btnProximo").focus({ preventScroll: true });
+    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
     atualizarPlacar();
   }
 
@@ -318,6 +381,16 @@
   });
   $("filtroFaixa").addEventListener("change", () => { lerFiltros(); atualizarContagem(); });
   $("filtroGrupo").addEventListener("change", () => { lerFiltros(); atualizarContagem(); });
+  $("filtroModo").addEventListener("change", () => { lerFiltros(); atualizarContagem(); });
+  $("opcoes").addEventListener("click", (e) => {
+    const b = e.target.closest(".opcao-img");
+    if (b) escolher(Number(b.dataset.i));
+  });
+  document.addEventListener("keydown", (e) => {
+    if ($("telaCartao").hidden || estado.modo !== "escolher" || estado.respondido) return;
+    const n = Number(e.key);
+    if (n >= 1 && n <= estado.opcoes.length) escolher(n - 1);
+  });
   $("optDica").addEventListener("change", lerFiltros);
   $("optErros").addEventListener("change", lerFiltros);
   $("btnIniciar").addEventListener("click", () => { lerFiltros(); iniciar(selecionados()); });
