@@ -162,16 +162,26 @@ button.discreto:hover { color: var(--text); }
   padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--bg); color: var(--text);
 }
-.ap-nav {
+.ap-fixo {
   position: sticky; top: 0; z-index: 2;
-  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
   background: var(--card);
-  margin: 0 -20px; padding: 8px 20px;
+  margin: 0 -20px; padding: 8px 20px 6px;
   border-bottom: 1px solid var(--line);
 }
+.ap-nav { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
 .ap-nav::-webkit-scrollbar { display: none; }
 .ap-nav .chip { flex: none; min-height: 0; background: var(--card); }
-.ap-faixa { scroll-margin-top: 56px; padding-top: 6px; }
+.ap-nav .chip.ativo { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.ap-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-pager button { min-height: 36px; padding: 4px 12px; }
+.ap-pager button:disabled { opacity: .35; cursor: default; }
+.ap-pos { text-align: center; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ap-pos small { display: block; color: var(--muted); font-size: .75rem; }
+.ap-pager-base { margin-top: 16px; }
+.ap-pager-base button { min-height: 44px; flex: 1; }
+.ap-resultados { color: var(--muted); font-size: .9rem; margin: 14px 0 0; }
+.ap-meta .bolinha { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; }
+.ap-faixa { padding-top: 2px; }
 .ap-faixa h2 {
   font-size: 1.2rem; margin: 22px 0 4px;
   padding-left: 10px; border-left: 5px solid var(--cor-faixa);
@@ -246,7 +256,7 @@ button, #inpResposta { min-height: 44px; } /* alvo de toque confortável */
   .chip { padding: 7px 12px; }
   .opcao { padding: 4px 0; }
 
-  .ap-nav { margin: 0 -14px; padding: 8px 14px; }
+  .ap-fixo { margin: 0 -14px; padding: 8px 14px 6px; }
   .ap-foto img { max-height: 200px; }
 
   .opcoes { gap: 8px; }

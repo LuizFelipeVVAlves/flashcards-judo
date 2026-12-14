@@ -363,71 +363,95 @@
 
   // ---------- apostila (leitura de todos os golpes) ----------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  let apostilaMontada = false;
+  // Cada página da apostila virtual = uma página do PDF que tem golpes (1 a 3 golpes).
+  const PAGINAS = [];
+  for (const g of GOLPES) {
+    const ult = PAGINAS[PAGINAS.length - 1];
+    if (ult && ult.pagina === g.pagina) ult.golpes.push(g);
+    else PAGINAS.push({ pagina: g.pagina, faixa: g.faixa, golpes: [g] });
+  }
+  const corDaFaixa = (nome) => (FAIXAS.find((f) => f.nome === nome) || {}).cor || "#999";
+  let apMontada = false;
+
+  function itemApostila(g, comFaixa) {
+    const extra = [g.grupo, g.subgrupo, g.obs].filter(Boolean).map(esc).join(" · ");
+    const faixa = comFaixa ? ` · <span class="bolinha" style="background:${corDaFaixa(g.faixa)}"></span> Faixa ${esc(g.faixa)}` : "";
+    const tambem = (g.aliases || []).length ? `<p class="ap-alias">Também: ${g.aliases.map(esc).join(", ")}</p>` : "";
+    return `
+      <article class="ap-item">
+        <div class="ap-cab">
+          <h4>${esc(g.nome)}</h4>
+          <span class="ap-pag">pág. ${g.pagina}</span>
+        </div>
+        <p class="ap-meta">${extra}${faixa}</p>
+        <figure class="ap-foto"><img src="${g.imagem}" alt="${esc(g.nome)}"></figure>
+        ${tambem}
+      </article>`;
+  }
+
+  function pager(i) {
+    const p = PAGINAS[i];
+    return `
+      <button type="button" data-ir="${i - 1}" ${i === 0 ? "disabled" : ""} aria-label="Página anterior">‹ Anterior</button>
+      <span class="ap-pos"><b>${i + 1}</b> de ${PAGINAS.length}<small>pág. ${p.pagina} da apostila</small></span>
+      <button type="button" data-ir="${i + 1}" ${i === PAGINAS.length - 1 ? "disabled" : ""} aria-label="Próxima página">Próxima ›</button>`;
+  }
+
+  function irParaPagina(i, rolar = true) {
+    i = Math.max(0, Math.min(PAGINAS.length - 1, i));
+    estado.salvo.apPagina = i;
+    salvar();
+    const p = PAGINAS[i];
+    const f = FAIXAS.find((x) => x.nome === p.faixa);
+    const total = PAGINAS.filter((x) => x.faixa === p.faixa);
+    const ordem = total.indexOf(p) + 1;
+    $("listaApostila").innerHTML = `
+      <section class="ap-faixa" style="--cor-faixa:${f.cor}">
+        <h2><span class="bolinha" style="background:${f.cor}"></span>Faixa ${f.nome}
+          <small>${p.golpes[0].kyu} · página ${ordem} de ${total.length} da faixa</small></h2>
+        ${p.golpes.map((g) => itemApostila(g, false)).join("")}
+      </section>`;
+    $("pagerTopo").innerHTML = pager(i);
+    $("pagerBase").innerHTML = pager(i);
+    $("pagerTopo").hidden = $("pagerBase").hidden = false;
+    $("apVazio").hidden = true;
+    const nav = $("navApostila");
+    for (const c of nav.querySelectorAll(".chip")) c.classList.toggle("ativo", c.dataset.faixa === p.faixa);
+    const ativo = nav.querySelector(".ativo");
+    if (ativo) nav.scrollLeft = ativo.offsetLeft - nav.offsetLeft - (nav.clientWidth - ativo.offsetWidth) / 2;
+    // pré-carrega as fotos da próxima página para a troca ser instantânea
+    const prox = PAGINAS[i + 1];
+    if (prox) for (const g of prox.golpes) new Image().src = g.imagem;
+    if (rolar) $("telaApostila").scrollIntoView({ block: "start" });
+  }
 
   function montarApostila() {
-    if (apostilaMontada) return;
-    apostilaMontada = true;
-    const slugFaixa = (f) => "ap-" + normalizar(f);
-
+    if (apMontada) return;
+    apMontada = true;
     $("navApostila").innerHTML = FAIXAS.map((f) => `
-      <button type="button" class="chip" data-alvo="${slugFaixa(f.nome)}">
+      <button type="button" class="chip" data-faixa="${f.nome}">
         <span class="bolinha" style="background:${f.cor}"></span>${f.nome}
       </button>`).join("");
-
-    $("listaApostila").innerHTML = FAIXAS.map((f) => {
-      const golpes = GOLPES.filter((g) => g.faixa === f.nome); // já em ordem de página
-      if (!golpes.length) return "";
-      let grupoAtual = null;
-      const itens = golpes.map((g) => {
-        const titulo = g.grupo !== grupoAtual ? `<h3 class="ap-grupo">${esc(g.grupo)}</h3>` : "";
-        grupoAtual = g.grupo;
-        const busca = nomesDe(g).join(" ");
-        const extra = [g.subgrupo, g.obs].filter(Boolean).map(esc).join(" · ");
-        const tambem = (g.aliases || []).length ? `<p class="ap-alias">Também: ${g.aliases.map(esc).join(", ")}</p>` : "";
-        return `${titulo}
-          <article class="ap-item" data-busca="${esc(busca)}" data-grupo="${esc(g.grupo)}">
-            <div class="ap-cab">
-              <h4>${esc(g.nome)}</h4>
-              <span class="ap-pag">pág. ${g.pagina}</span>
-            </div>
-            <p class="ap-meta">${extra}</p>
-            <figure class="ap-foto"><img loading="lazy" src="${g.imagem}" alt="${esc(g.nome)}"></figure>
-            ${tambem}
-          </article>`;
-      }).join("");
-      const kyu = golpes[0].kyu;
-      return `<section class="ap-faixa" id="${slugFaixa(f.nome)}" style="--cor-faixa:${f.cor}">
-          <h2><span class="bolinha" style="background:${f.cor}"></span>Faixa ${f.nome} <small>${kyu} · ${golpes.length} golpes</small></h2>
-          ${itens}
-        </section>`;
-    }).join("");
   }
 
   function filtrarApostila() {
     const q = normalizar($("buscaApostila").value);
-    let total = 0;
-    for (const sec of $("listaApostila").querySelectorAll(".ap-faixa")) {
-      let naFaixa = 0;
-      for (const item of sec.querySelectorAll(".ap-item")) {
-        const ok = !q || item.dataset.busca.split(" ").some((n) => n.includes(q));
-        item.hidden = !ok;
-        if (ok) naFaixa++;
-      }
-      // títulos de grupo sem nenhum golpe visível somem
-      for (const h of sec.querySelectorAll(".ap-grupo")) {
-        let el = h.nextElementSibling, algum = false;
-        while (el && el.classList.contains("ap-item")) { if (!el.hidden) algum = true; el = el.nextElementSibling; }
-        h.hidden = !algum;
-      }
-      sec.hidden = naFaixa === 0;
-      total += naFaixa;
-    }
-    $("apVazio").hidden = total > 0;
+    if (!q) return irParaPagina(estado.salvo.apPagina || 0, false);
+    // com busca: todos os resultados numa lista só, sem paginação
+    const achados = GOLPES.filter((g) => nomesDe(g).some((n) => n.includes(q)));
+    $("listaApostila").innerHTML = achados.length
+      ? `<p class="ap-resultados">${achados.length} ${achados.length === 1 ? "golpe encontrado" : "golpes encontrados"}</p>` +
+        achados.map((g) => itemApostila(g, true)).join("")
+      : "";
+    $("apVazio").hidden = achados.length > 0;
+    $("pagerTopo").hidden = $("pagerBase").hidden = true;
+    for (const c of $("navApostila").querySelectorAll(".chip")) c.classList.remove("ativo");
   }
 
   function abrirApostila() {
     montarApostila();
+    $("buscaApostila").value = "";
+    irParaPagina(estado.salvo.apPagina || 0, false);
     mostrar("telaApostila");
     $("placar").hidden = true;
     history.pushState({ apostila: true }, "");
@@ -445,10 +469,39 @@
   window.addEventListener("popstate", () => { if (!$("telaApostila").hidden) fecharApostila(); });
   $("buscaApostila").addEventListener("input", filtrarApostila);
   $("navApostila").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-alvo]");
+    const b = e.target.closest("[data-faixa]");
     if (!b) return;
-    const sec = $(b.dataset.alvo);
-    if (sec && !sec.hidden) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("buscaApostila").value = "";
+    irParaPagina(PAGINAS.findIndex((p) => p.faixa === b.dataset.faixa));
+  });
+  for (const id of ["pagerTopo", "pagerBase"]) {
+    $(id).addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ir]");
+      if (b && !b.disabled) irParaPagina(Number(b.dataset.ir));
+    });
+  }
+  const apPaginando = () => !$("telaApostila").hidden && !$("pagerTopo").hidden && $("zoom").hidden;
+  // setas do teclado (fora do campo de busca)
+  document.addEventListener("keydown", (e) => {
+    if (!apPaginando() || e.target === $("buscaApostila")) return;
+    const atual = estado.salvo.apPagina || 0;
+    if (e.key === "ArrowRight") irParaPagina(atual + 1);
+    else if (e.key === "ArrowLeft") irParaPagina(atual - 1);
+  });
+  // deslizar o dedo para os lados troca de página
+  let toque = null;
+  $("listaApostila").addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    toque = { x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  $("listaApostila").addEventListener("touchend", (e) => {
+    if (!toque || !apPaginando()) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - toque.x, dy = t.clientY - toque.y;
+    toque = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      irParaPagina((estado.salvo.apPagina || 0) + (dx < 0 ? 1 : -1));
+    }
   });
   $("listaApostila").addEventListener("click", (e) => {
     const img = e.target.closest(".ap-foto img");
